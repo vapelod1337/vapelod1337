@@ -26,12 +26,18 @@ test('havi félretennivaló', () => {
   assert.equal(L.monthlyNeed({ target: 100, saved: 0, due: '2026-12-24' }, '2026-12-23'), 100);
   assert.equal(L.monthlyNeed({ target: 100, saved: 200, due: '2027-12-24' }, '2026-12-23'), 0);
 });
-test('összeg beolvasása', () => {
-  assert.equal(L.parseAmount('12 500 Ft'), 12500);
-  assert.equal(L.parseAmount('1.250.000'), 1250000);
-  assert.equal(L.parseAmount('12500,50'), 12500);
-  assert.ok(Number.isNaN(L.parseAmount('-5')));
-  assert.ok(Number.isNaN(L.parseAmount('')));
+test('euróösszeg beolvasása és kiírása', () => {
+  for (const [text, n] of [['12,50', 12.5], ['12.50', 12.5], ['12,5 €', 12.5], ['1 250', 1250], ['1.250', 1250], ['1.250,50', 1250.5], ['€20', 20], ['0,99', 0.99]]) {
+    assert.equal(L.parseAmount(text), n, text);
+  }
+  for (const bad of ['-5', '', 'abc', '1.2.3', '12,505', '1,2,3']) assert.ok(Number.isNaN(L.parseAmount(bad)), bad);
+  for (const n of [0.99, 12.5, 1250, 12500.05, 1234567.89]) assert.equal(L.parseAmount(L.formatEuro(n)), n);
+  assert.equal(L.formatEuro(12.5), '12,50');
+});
+test('centek nem csúsznak el', () => {
+  assert.equal(L.totalDue([{ due: '2026-12-10', amount: 0.1 }, { due: '2026-12-10', amount: 0.2 }], '2026-12-31'), 0.3);
+  assert.equal(L.monthlyNeed({ target: 100, saved: 0, due: '2027-03-23' }, '2026-12-23'), 33.34);
+  assert.equal(L.cleanState({ version: 1, bills: [{ title: 'x', due: '2026-12-10', amount: 12.5 }] }).bills[0].amount, 12.5);
 });
 test('emlékeztető időpontja', () => {
   assert.equal(+L.reminderAt({ due: '2026-12-24', time: '10:00', remind: '1440' }), +new Date(2026, 11, 23, 10));

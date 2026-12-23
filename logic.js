@@ -46,21 +46,32 @@ export function occurrences(item, until) {
   return n;
 }
 export const totalDue = (bills, until) =>
-  bills.reduce((sum, b) => sum + b.amount * occurrences(b, until), 0);
+  cents(bills.reduce((sum, b) => sum + b.amount * occurrences(b, until), 0));
 
 // Mennyit kell havonta félretenni, hogy a határidőre meglegyen.
 export function monthlyNeed(s, today) {
-  const left = Math.max(0, s.target - s.saved);
+  const left = Math.round(Math.max(0, s.target - s.saved) * 100);
   if (!left || !s.due) return 0;
   const [y1, m1, d1] = today.split('-').map(Number);
   const [y2, m2, d2] = s.due.split('-').map(Number);
   const months = (y2 - y1) * 12 + (m2 - m1) + (d2 > d1 ? 1 : 0);
-  return Math.ceil(left / Math.max(1, months));
+  return Math.ceil(left / Math.max(1, months)) / 100;
 }
 
+// Az összegek euróban, centre kerekítve tárolódnak.
+export const cents = (n) => Math.round(n * 100) / 100;
+export const formatEuro = (n) => {
+  const v = cents(n);
+  return v.toLocaleString('hu-HU', { minimumFractionDigits: Number.isInteger(v) ? 0 : 2, maximumFractionDigits: 2 });
+};
+// Elfogadja: 12,50 · 12.50 · 1 250 · 1.250 · 1.250,50 · 12 €
 export function parseAmount(text) {
-  const clean = String(text).replace(/(ft|huf)\.?$/i, '').replace(/\s/g, '').replace(/,\d{0,2}$/, '').replace(/\./g, '');
-  return /^\d{1,12}$/.test(clean) ? Number(clean) : NaN;
+  let s = String(text).replace(/\s/g, '').replace(/^€|(€|eur|euró)$/i, '');
+  if (s.includes(',') || !/^\d+\.\d{1,2}$/.test(s)) {
+    if (s.includes('.') && !/^\d{1,3}(\.\d{3})+(,\d*)?$/.test(s)) return NaN;
+    s = s.replace(/\./g, '').replace(',', '.');
+  }
+  return /^\d{1,10}(\.\d{0,2})?$/.test(s) ? Number(s) : NaN;
 }
 
 export function goalPeriod(horizon, now) {
@@ -145,7 +156,7 @@ export const emptyState = () => ({
 export function cleanState(raw) {
   if (!raw || typeof raw !== 'object' || raw.version !== 1) throw new Error('Ez nem Céltábla-mentés.');
   const str = (v, max = 2000) => (typeof v === 'string' ? v.slice(0, max) : '');
-  const num = (v) => (Number.isFinite(v) && v >= 0 ? Math.round(v) : 0);
+  const num = (v) => (Number.isFinite(v) && v >= 0 ? cents(v) : 0);
   const date = (v) => (/^\d{4}-\d{2}-\d{2}$/.test(v) && ymd(toDate(v)) === v ? v : '');
   const time = (v) => (/^([01]\d|2[0-3]):[0-5]\d$/.test(v) ? v : '');
   const one = (v, list) => (list.includes(v) ? v : list[0]);

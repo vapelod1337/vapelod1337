@@ -5,7 +5,7 @@ const $ = (s) => document.querySelector(s);
 const esc = (s) => String(s).replace(/[&<>"']/g, (c) => `&#${c.charCodeAt(0)};`);
 const uid = () => crypto.randomUUID();
 const today = () => L.ymd(new Date());
-const huf = (n) => `<span class="num">${n.toLocaleString('hu-HU')} Ft</span>`;
+const huf = (n) => `<span class="num">${L.formatEuro(n)} €</span>`;
 const cap = (s) => s[0].toUpperCase() + s.slice(1);
 const fmt = (s, o) => L.toDate(s).toLocaleDateString('hu-HU', o);
 
@@ -225,7 +225,7 @@ function go(name) {
 /* ---- Űrlapok ---- */
 const options = (map, value) => Object.entries(map).map(([k, v]) => `<option value="${k}" ${k === String(value) ? 'selected' : ''}>${esc(v)}</option>`).join('');
 const field = (label, html) => `<label class="f">${label}${html}</label>`;
-const amount = (name, label, v) => field(label, `<input name="${name}" inputmode="numeric" autocomplete="off" value="${v === undefined ? '' : v.toLocaleString('hu-HU')}" required>`);
+const amount = (name, label, v) => field(label, `<input name="${name}" inputmode="decimal" autocomplete="off" value="${v === undefined ? '' : L.formatEuro(v)}" required>`);
 
 function periodOptions(h, value) {
   const now = new Date(), y = now.getFullYear();
@@ -265,8 +265,8 @@ function openForm(type, item, horizon = 'month') {
       ${field('Meddig?', `<select name="period">${periodOptions(h, x.period)}</select>`)}</div>
       ${field('Jegyzet', `<textarea name="note" maxlength="2000" placeholder="Miért fontos? Miből látod, hogy sikerült?">${esc(x.note || '')}</textarea>`)}`;
   } else {
-    if (type === 'bills') body += amount('amount', 'Összeg (Ft)', x.amount);
-    if (type === 'savings') body += `<div class="two">${amount('target', 'Cél (Ft)', x.target)}${amount('saved', 'Már megvan (Ft)', x.saved ?? 0)}</div>`;
+    if (type === 'bills') body += amount('amount', 'Összeg (€)', x.amount);
+    if (type === 'savings') body += `<div class="two">${amount('target', 'Cél (€)', x.target)}${amount('saved', 'Már megvan (€)', x.saved ?? 0)}</div>`;
     const date = field(type === 'bills' ? 'Esedékes' : type === 'savings' ? 'Mikorra kell?' : 'Határidő', `<input type="date" name="due" min="2000-01-01" max="2099-12-31" value="${x.due || ''}">`);
     const remind = field('Emlékeztető', `<select name="remind">${options(REMIND, x.remind ?? (type === 'bills' ? '1440' : ''))}</select>`);
     body += `<div class="two">${date}${field('Időpont', `<input type="time" name="time" value="${x.time || ''}">`)}</div>`;
@@ -279,7 +279,7 @@ function openForm(type, item, horizon = 'month') {
     for (const [k, label] of [['amount', 'összeget'], ['target', 'célösszeget'], ['saved', 'félretett összeget']]) {
       if (!(k in v)) continue;
       data[k] = L.parseAmount(v[k]);
-      if (Number.isNaN(data[k]) || (k !== 'saved' && !data[k])) return `Számmal add meg a(z) ${label}, például 12 500.`;
+      if (Number.isNaN(data[k]) || (k !== 'saved' && !data[k])) return `Számmal add meg a(z) ${label}, például 12,50.`;
     }
     if (type !== 'goals') {
       if (type === 'bills' && !v.due) return 'Add meg, mikor esedékes.';
@@ -308,7 +308,7 @@ function download(name, type, text) {
   setTimeout(() => URL.revokeObjectURL(url), 60000);
 }
 const entry = (type, x) => ({
-  ...x, title: type === 'bills' ? `Fizetni: ${x.title} (${x.amount.toLocaleString('hu-HU')} Ft)` : type === 'savings' ? `Meg kell lennie: ${x.title}` : x.title,
+  ...x, title: type === 'bills' ? `Fizetni: ${x.title} (${L.formatEuro(x.amount)} €)` : type === 'savings' ? `Meg kell lennie: ${x.title}` : x.title,
 });
 const calendar = (items) => download('celtabla.ics', 'text/calendar;charset=utf-8', L.makeIcs(items, new Date()));
 const reminders = () => ['todos', 'bills', 'savings'].flatMap((type) => state[type]
@@ -386,10 +386,10 @@ const actions = {
   cleardone: () => change(() => { state.todos = state.todos.filter((x) => !x.done); }, 'Elvégzettek törölve'),
   deposit(d) {
     const s = find('savings', d.id), need = Math.min(L.monthlyNeed(s, today()), s.target - s.saved);
-    dialog(s.title, amount('add', 'Mennyit tettél félre? (Ft)', need || undefined), (v) => {
+    dialog(s.title, amount('add', 'Mennyit tettél félre? (€)', need || undefined), (v) => {
       const n = L.parseAmount(v.add);
-      if (!n) return 'Számmal add meg az összeget, például 12 500.';
-      change(() => { s.saved += n; }, `${n.toLocaleString('hu-HU')} Ft félretéve`);
+      if (!n) return 'Számmal add meg az összeget, például 12,50.';
+      change(() => { s.saved = L.cents(s.saved + n); }, `${L.formatEuro(n)} € félretéve`);
     });
   },
   async notify() { await Notification.requestPermission(); render(); checkReminders(); },
