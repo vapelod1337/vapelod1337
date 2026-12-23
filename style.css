@@ -38,6 +38,9 @@ nav button {
 }
 nav svg { width: 23px; height: 23px; fill: none; stroke: currentColor; stroke-width: 2; stroke-linecap: round; stroke-linejoin: round; }
 nav button[aria-current] { color: var(--accent); }
+nav [data-tab=settings] { display: none; } /* telefonon a Ma oldal tetejéről nyílik */
+.gear { flex: none; width: 46px; height: 46px; display: grid; place-items: center; border: 1px solid var(--line); border-radius: 12px; background: var(--card); }
+.gear svg { width: 23px; height: 23px; fill: none; stroke: currentColor; stroke-width: 2; stroke-linecap: round; }
 main {
   max-width: 1040px; margin: 0 auto;
   padding: calc(20px + env(safe-area-inset-top)) 16px calc(100px + env(safe-area-inset-bottom));
@@ -49,6 +52,8 @@ main {
   nav .brand img { width: 30px; height: 30px; border-radius: 8px; }
   nav button { flex: none; flex-direction: row; justify-content: flex-start; gap: 12px; min-height: 44px; padding: 0 12px; font-size: .95rem; }
   nav button[aria-current] { background: var(--tint); }
+  nav [data-tab=settings] { display: flex; }
+  .gear { display: none; }
   main { padding: 36px 36px 60px; }
   .cols { display: grid; grid-template-columns: 1fr 1fr; gap: 0 32px; align-items: start; }
 }

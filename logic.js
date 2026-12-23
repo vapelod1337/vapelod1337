@@ -148,7 +148,7 @@ export function makeIcs(items, now) {
 
 /* ---- Állapot és biztonsági mentés ---- */
 export const emptyState = () => ({
-  version: 1, goals: [], todos: [], bills: [], savings: [], payments: [],
+  version: 1, goals: [], ideas: [], todos: [], bills: [], savings: [], payments: [],
   review: { on: false, day: 0, time: '18:00' },
 });
 
@@ -181,6 +181,7 @@ export function cleanState(raw) {
         steps: list(g.steps, (s) => ({ id: id(s.id), text: str(s.text, 200), done: s.done === true })),
       };
     }),
+    ideas: list(raw.ideas, (i) => ({ id: id(i.id), title: str(i.title, 200), note: str(i.note), created: date(i.created) })),
     todos: list(raw.todos, (t) => ({ id: id(t.id), title: str(t.title, 200), done: t.done === true, ...timed(t) })),
     bills: list(raw.bills, (b) => ({ id: id(b.id), title: str(b.title, 200), amount: num(b.amount), ...timed(b) })).filter((b) => b.due),
     savings: list(raw.savings, (s) => ({

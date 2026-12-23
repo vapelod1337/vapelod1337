@@ -13,12 +13,13 @@ const REMIND = { '': 'Nincs', 0: 'Az időpontban', 60: '1 órával előtte', 144
 const REPEAT = { '': 'Egyszeri', daily: 'Naponta', weekly: 'Hetente', monthly: 'Havonta', yearly: 'Évente' };
 const HORIZON = { month: 'Havi cél', year: 'Éves cél', five: '5 éves terv', ten: '10 éves terv' };
 const DAYS = ['vasárnap', 'hétfő', 'kedd', 'szerda', 'csütörtök', 'péntek', 'szombat'];
-const TYPE = { goals: 'cél', todos: 'teendő', bills: 'fizetnivaló', savings: 'félretétel' };
+const TYPE = { goals: 'cél', ideas: 'ötlet', todos: 'teendő', bills: 'fizetnivaló', savings: 'félretétel' };
 const TABS = {
   today: ['Ma', '<circle cx="12" cy="12" r="4"/><path d="M12 2v2M12 20v2M2 12h2M20 12h2M5 5l1.4 1.4M17.6 17.6 19 19M19 5l-1.4 1.4M6.4 17.6 5 19"/>'],
   goals: ['Célok', '<circle cx="12" cy="12" r="9"/><circle cx="12" cy="12" r="4.5"/><path d="M12 12h.01"/>'],
   todos: ['Teendők', '<path d="m3 6 2 2 3-4M3 17l2 2 3-4M12 6h9M12 18h9"/>'],
   money: ['Pénz', '<rect x="3" y="6" width="18" height="13" rx="3"/><path d="M3 10h18M15 15h2"/>'],
+  ideas: ['Ötletek', '<path d="M9 18h6M10 21.5h4M8.5 15C6.7 13.8 6 12 6 9.5a6 6 0 0 1 12 0c0 2.5-.7 4.3-2.5 5.5z"/>'],
   settings: ['Beállítások', '<path d="M4 7h9M19 7h1M4 17h1M11 17h9"/><circle cx="16" cy="7" r="2.5"/><circle cx="8" cy="17" r="2.5"/>'],
 };
 
@@ -129,7 +130,8 @@ const views = {
     const show = (items) => `<ul class="list">${items.map((i) => row(i.type, i.x)).join('')}</ul>`;
     const now = pick('', t), next = pick(t, soon);
     const month = state.goals.filter((g) => g.horizon === 'month' && (g.period === t.slice(0, 7) || L.goalLate(g, new Date())));
-    return `<header class="head"><h1>${cap(fmt(t, { month: 'long', day: 'numeric', weekday: 'long' }))}</h1></header>
+    return `<header class="head"><h1>${cap(fmt(t, { month: 'long', day: 'numeric', weekday: 'long' }))}</h1>
+      <button class="gear" data-tab="settings" aria-label="Beállítások"><svg viewBox="0 0 24 24" aria-hidden="true">${TABS.settings[1]}</svg></button></header>
       ${broken ? '<p class="empty late">A korábbi adataidat nem sikerült beolvasni. Egy másolatot megőriztünk belőlük ezen a készüléken; ha van biztonsági mentésed, a Beállításokban visszatöltheted.</p><br>' : ''}
       <div class="cols"><div>
       ${sec('Mára', now.length ? show(now) : empty('Mára nincs semmi. Jöhet valami a havi célodból.'), add('todos', 'Teendő'))}
@@ -183,6 +185,15 @@ const views = {
           <div class="actions">${ready ? '' : `<button class="btn" data-act="deposit" data-id="${esc(s.id)}">Félretettem</button>`}<button class="btn text" data-act="edit" data-type="savings" data-id="${esc(s.id)}">Szerkesztés</button></div></article>`;
       }).join('') || empty('Nyaralás, új laptop, vésztartalék: mire gyűjtesz?'), add('savings', 'Gyűjtés'))}
       </div></div>`;
+  },
+  ideas() {
+    return `<header class="head"><h1>Ötletek</h1></header>
+      <form class="quick" data-form="idea"><input id="quick-idea" name="title" maxlength="200" placeholder="Mi jutott eszedbe?" aria-label="Új ötlet" autocomplete="off" required><button class="btn main">Hozzáad</button></form>
+      ${[...state.ideas].reverse().map((i) => `<article class="card"><h3>${esc(i.title)}</h3>
+        ${i.created ? `<p class="sub">${esc(when(i.created))}</p>` : ''}
+        ${i.note ? `<p class="note">${esc(i.note)}</p>` : ''}
+        <div class="actions"><button class="btn" data-act="edit" data-type="ideas" data-id="${esc(i.id)}">${i.note ? 'Szerkesztés' : 'Részletek'}</button><button class="btn text" data-act="togoal" data-id="${esc(i.id)}">Cél lesz belőle</button></div></article>`).join('')
+        || empty('Írd be, mielőtt elfelejted. Például: autómosó nyitása.')}`;
   },
   settings() {
     const perm = 'Notification' in window ? Notification.permission : 'none';
@@ -255,15 +266,18 @@ function dialog(title, body, onsubmit, { remove, submit = 'Mentés' } = {}) {
   return form;
 }
 
-function openForm(type, item, horizon = 'month') {
-  const x = item || {};
-  let body = field(type === 'goals' ? 'Mi a cél?' : type === 'savings' ? 'Mire gyűjtesz?' : type === 'bills' ? 'Mit kell kifizetni?' : 'Mi a teendő?',
+// idea: ebből az ötletből lesz cél; mentéskor az ötlet átkerül a célok közé.
+function openForm(type, item, horizon = 'month', idea = null) {
+  const x = item || idea || {};
+  let body = field(type === 'goals' ? 'Mi a cél?' : type === 'ideas' ? 'Mi az ötlet?' : type === 'savings' ? 'Mire gyűjtesz?' : type === 'bills' ? 'Mit kell kifizetni?' : 'Mi a teendő?',
     `<input name="title" maxlength="200" value="${esc(x.title || '')}" autocomplete="off" autofocus required>`);
   if (type === 'goals') {
     const h = x.horizon || horizon;
     body += `<div class="two">${field('Időtáv', `<select name="horizon">${options(HORIZON, h)}</select>`)}
       ${field('Meddig?', `<select name="period">${periodOptions(h, x.period)}</select>`)}</div>
       ${field('Jegyzet', `<textarea name="note" maxlength="2000" placeholder="Miért fontos? Miből látod, hogy sikerült?">${esc(x.note || '')}</textarea>`)}`;
+  } else if (type === 'ideas') {
+    body += field('Részletek', `<textarea name="note" rows="6" maxlength="2000" placeholder="Hol, kinek, mennyiből? Mi lenne az első lépés?">${esc(x.note || '')}</textarea>`);
   } else {
     if (type === 'bills') body += amount('amount', 'Összeg (€)', x.amount);
     if (type === 'savings') body += `<div class="two">${amount('target', 'Cél (€)', x.target)}${amount('saved', 'Már megvan (€)', x.saved ?? 0)}</div>`;
@@ -281,7 +295,7 @@ function openForm(type, item, horizon = 'month') {
       data[k] = L.parseAmount(v[k]);
       if (Number.isNaN(data[k]) || (k !== 'saved' && !data[k])) return `Számmal add meg a(z) ${label}, például 12,50.`;
     }
-    if (type !== 'goals') {
+    if ('due' in v) {
       if (type === 'bills' && !v.due) return 'Add meg, mikor esedékes.';
       if (!v.due && (v.remind || v.repeat || v.time)) return 'Időponthoz, emlékeztetőhöz és ismétlődéshez dátum is kell.';
       if (v.due && !/^20\d\d-/.test(v.due)) return 'Ellenőrizd a dátumot.';
@@ -292,7 +306,8 @@ function openForm(type, item, horizon = 'month') {
     change(() => {
       if (item) Object.assign(find(type, id), data);
       else state[type].push({ id, ...(type === 'goals' && { done: false, steps: [] }), ...(type === 'todos' && { done: false }), ...(type === 'savings' && { repeat: '' }), ...data });
-    }, 'Mentve', data.remind ? ['Naptárba is', () => calendar([entry(type, find(type, id))])] : undefined);
+      if (idea) drop('ideas', idea.id);
+    }, idea ? 'Átkerült a célok közé' : 'Mentve', data.remind ? ['Naptárba is', () => calendar([entry(type, find(type, id))])] : undefined);
     if (data.remind) checkReminders();
   }, { remove: item && (() => change(() => drop(type, item.id), 'Törölve')) });
   if (type === 'goals') form.horizon.onchange = () => { form.period.innerHTML = periodOptions(form.horizon.value); };
@@ -329,7 +344,7 @@ function importFile() {
   input.onchange = async () => {
     try {
       const next = L.cleanState(JSON.parse(await input.files[0].text()));
-      const n = next.goals.length + next.todos.length + next.bills.length + next.savings.length;
+      const n = next.goals.length + next.ideas.length + next.todos.length + next.bills.length + next.savings.length;
       dialog('Visszatöltés', `<p>A mentésben ${n} tétel van. Ezek lecserélik mindazt, ami most ezen a készüléken van.</p>`,
         () => { broken = false; change(() => { state = next; }, 'Visszatöltve'); }, { submit: 'Lecserélés' });
     } catch { toast('Ezt a fájlt nem lehet visszatölteni. Céltábla-mentést válassz.'); }
@@ -382,6 +397,7 @@ const actions = {
   goal(d) { const g = find('goals', d.id); change(() => { g.done = !g.done; }, g.done ? 'Újra nyitva' : 'Elérted, gratulálunk!'); },
   step(d) { const s = find('goals', d.id).steps.find((q) => q.id === d.step); change(() => { s.done = !s.done; }); },
   delstep(d) { const g = find('goals', d.id); change(() => { g.steps = g.steps.filter((s) => s.id !== d.step); }, 'Lépés törölve'); },
+  togoal: (d) => openForm('goals', null, 'year', find('ideas', d.id)),
   moveon(d) { const g = find('goals', d.id); change(() => { g.period = L.goalPeriod(g.horizon, new Date()); }, 'Átvittük'); },
   cleardone: () => change(() => { state.todos = state.todos.filter((x) => !x.done); }, 'Elvégzettek törölve'),
   deposit(d) {
@@ -418,6 +434,10 @@ $('#main').addEventListener('submit', (e) => {
   if (f.dataset.form === 'todo' && v.title.trim()) {
     change(() => state.todos.push({ id: uid(), title: v.title.trim(), done: false, due: '', time: '', remind: '', repeat: '', day: 0 }));
     $('#quick-todo').focus();
+  }
+  if (f.dataset.form === 'idea' && v.title.trim()) {
+    change(() => state.ideas.push({ id: uid(), title: v.title.trim(), note: '', created: today() }), 'Ötlet elmentve');
+    $('#quick-idea').focus();
   }
   if (f.dataset.form === 'step' && v.text.trim()) {
     const { id } = f.dataset;

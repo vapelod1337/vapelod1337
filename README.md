@@ -1,6 +1,6 @@
 # Céltábla
 
-Célok (havi, éves, 5 és 10 éves), teendők, közelgő fizetnivalók és félretételek egy helyen.
+Célok (havi, éves, 5 és 10 éves), ötletek, teendők, közelgő fizetnivalók és félretételek egy helyen.
 Telepíthető webalkalmazás iPhone-ra, Androidra és MacBookra, internet nélkül is megnyílik.
 
 ## Közzététel

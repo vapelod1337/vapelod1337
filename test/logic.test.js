@@ -65,5 +65,7 @@ test('mentés ellenőrzése', () => {
   assert.equal(s.todos[0].due, '');
   assert.equal(s.todos[0].remind, '');
   assert.equal(s.bills.length, 0);
+  assert.deepEqual(s.ideas, []); // régi mentésben még nincs ötlet
+  assert.equal(L.cleanState({ version: 1, ideas: [{ title: 'Autómosó', created: '2026-12-23' }] }).ideas[0].title, 'Autómosó');
   assert.deepEqual(L.cleanState(JSON.parse(JSON.stringify(s))), s);
 });
