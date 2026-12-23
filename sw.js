@@ -1,5 +1,5 @@
 // Hálózat először, gyorsítótár tartaléknak: frissül magától, de net nélkül is megnyílik.
-const CACHE = 'celtabla-v4';
+const CACHE = 'celtabla-v5';
 const FILES = ['./', 'style.css', 'app.js', 'logic.js', 'sync.js', 'config.js', 'manifest.webmanifest', 'icons/icon.svg', 'icons/icon-192.png'];
 
 self.addEventListener('install', (e) => {
