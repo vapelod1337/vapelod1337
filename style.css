@@ -142,3 +142,9 @@ dialog .danger { margin-right: auto; }
 }
 #toast button { min-height: 44px; padding: 0 12px; border: 0; background: none; color: inherit; font-weight: 700; text-decoration: underline; text-underline-offset: 3px; }
 @media (min-width: 820px) { #toast { bottom: 24px; } }
+
+.code { font: 700 1.15rem/1.6 ui-monospace, Menlo, monospace; text-align: center; padding: 14px; border-radius: 12px; background: var(--card); overflow-wrap: anywhere; user-select: all; -webkit-user-select: all; }
+
+/* Csak olvasható készülék */
+.viewer :is([data-act=new], .quick, .x, .gone, [data-act=togoal], [data-act=deposit], [data-act=cleardone], [data-act=moveon], [data-act=letgo], .card [data-act=edit], .card .actions [data-act=goal]) { display: none; }
+.viewer :is(.check, .row .open) { pointer-events: none; }

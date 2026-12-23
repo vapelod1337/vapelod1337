@@ -3,7 +3,7 @@ const p2 = (n) => String(n).padStart(2, '0');
 export const DEFAULT_TIME = '09:00';
 export const HORIZONS = ['month', 'year', 'five', 'ten'];
 export const REPEATS = ['', 'daily', 'weekly', 'monthly', 'yearly'];
-export const REMINDS = ['', '0', '60', '1440', '4320', '10080']; // perccel előtte
+export const REMINDS = ['', '0', '60', '1440', '4320', '10080', '10080+1440']; // perccel előtte
 
 export const ymd = (d) => `${d.getFullYear()}-${p2(d.getMonth() + 1)}-${p2(d.getDate())}`;
 export const toDate = (s, time = '00:00') => {
@@ -81,17 +81,78 @@ export function goalPeriod(horizon, now) {
 export const goalLate = (g, now) =>
   !g.done && g.period < (g.horizon === 'month' ? ymd(now).slice(0, 7) : String(now.getFullYear()));
 
-export function reminderAt(item) {
-  if (!item.due || !item.remind || item.done) return null;
-  return new Date(toDate(item.due, item.time || DEFAULT_TIME) - Number(item.remind) * 6e4);
+export function reminderTimes(item) {
+  if (!item.due || !item.remind || item.done) return [];
+  return item.remind.split('+').map((m) => new Date(toDate(item.due, item.time || DEFAULT_TIME) - Number(m) * 6e4));
 }
 
-// A heti célátnézés legutóbbi időpontja.
-export function lastReview(review, now) {
-  const d = toDate(ymd(now), review.time);
-  d.setDate(d.getDate() - ((d.getDay() - review.day + 7) % 7));
-  if (d > now) d.setDate(d.getDate() - 7);
-  return d;
+// Fizetnivalónál csak az egyszeri és az éves tétel szól magától.
+export const defaultRemind = (repeat) => (repeat === '' || repeat === 'yearly' ? '10080+1440' : '');
+
+/* ---- Értesítési terv ---- */
+const NUDGE_FROM = 9 * 60, NUDGE_TO = 21 * 60 + 30, NUDGE_WEEKS = 26, IDEA_AGE = 14;
+
+// Heti egy értesítés: véletlen nap és perc, legalább 4 nap különbséggel. A kisorsolt időpontok megmaradnak.
+// Havonta egyszer (15-e után először) célok helyett ötlet kerül sorra.
+export function extendNudges(nudges, now, rand = Math.random) {
+  const list = nudges.filter((n) => n.at > now - 40 * 864e5).sort((a, b) => a.at - b.at);
+  const today = ymd(now), end = addDays(today, NUDGE_WEEKS * 7);
+  const monday = (s) => addDays(s, -((toDate(s).getDay() + 6) % 7));
+  let last = list.length ? ymd(new Date(list.at(-1).at)) : '';
+  let week = last ? addDays(monday(last), 7) : monday(today);
+  if (week < monday(today)) week = monday(today);
+  for (; week <= end; week = addDays(week, 7)) {
+    const from = [week, addDays(today, 1), last && addDays(last, 4)].sort().at(-1);
+    const room = daysBetween(from, addDays(week, 6)) + 1;
+    if (room < 1) continue;
+    const day = addDays(from, Math.floor(rand() * room));
+    const min = NUDGE_FROM + Math.floor(rand() * (NUDGE_TO - NUDGE_FROM + 1));
+    const idea = day.slice(8) >= '15' && !list.some((n) => n.idea && ymd(new Date(n.at)).slice(0, 7) === day.slice(0, 7));
+    list.push({ at: +toDate(day, `${p2(Math.floor(min / 60))}:${p2(min % 60)}`), idea });
+    last = day;
+  }
+  return list;
+}
+
+function nudgeText(state, n) {
+  const at = new Date(n.at), day = ymd(at);
+  if (n.idea) {
+    const old = state.ideas.filter((i) => !i.created || daysBetween(i.created, day) >= IDEA_AGE);
+    if (old.length) {
+      const pick = old[(at.getFullYear() * 12 + at.getMonth()) % old.length];
+      return { title: `Még érdekel? ${pick.title}`, body: pick.note.slice(0, 200) || 'Egy korábbi ötleted. Lehet belőle cél?' };
+    }
+  }
+  const names = (h, period) => state.goals.filter((g) => !g.done && g.horizon === h && g.period === period).map((g) => g.title).join(', ').slice(0, 300);
+  const month = names('month', day.slice(0, 7));
+  if (month) return { title: 'Hogy állsz a havi céljaiddal?', body: month };
+  const year = names('year', day.slice(0, 4));
+  if (year) return { title: 'Mit teszel ebben a hónapban az éves célodért?', body: year };
+  return { title: 'Mi legyen a célod erre a hónapra?', body: 'Írd be most, amíg eszedbe jut.' };
+}
+
+// Minden értesítés (from, until] között, időrendben. A szövegben nincs „ma” vagy „holnap”, mert előre készül.
+export function buildPlan(state, from, until) {
+  const plan = [];
+  const label = (due, time) => toDate(due).toLocaleDateString('hu-HU', { month: 'long', day: 'numeric', weekday: 'long' }) + (time ? `, ${time}` : '');
+  const each = (type, title, body, skip = () => false) => {
+    for (const x of state[type]) {
+      if (!x.remind || skip(x)) continue;
+      let due = x.due;
+      for (let i = 0; due && i < 60; i++, due = nextDue(due, x.repeat, x.day)) {
+        const times = reminderTimes({ ...x, due }).filter((t) => t > from && t <= until);
+        for (const at of times) plan.push({ at, key: `${x.id}|${+at}`, title: title(x), body: body(x, label(due, x.time)) });
+        if (toDate(due) - 8 * 864e5 > until) break;
+      }
+    }
+  };
+  each('todos', (x) => x.title, (x, when) => `Határidő: ${when}`);
+  each('bills', (x) => `Fizetni: ${x.title}`, (x, when) => `${formatEuro(x.amount)} € · ${when}`);
+  each('savings', (x) => `Gyűjtés: ${x.title}`, (x, when) => `Még hiányzik ${formatEuro(x.target - x.saved)} € · ${when}`, (x) => x.saved >= x.target);
+  if (state.nudge) {
+    for (const n of state.nudges) if (n.at > from && n.at <= until) plan.push({ at: new Date(n.at), key: `heti|${n.at}`, ...nudgeText(state, n) });
+  }
+  return plan.sort((a, b) => a.at - b.at).slice(0, 500);
 }
 
 /* ---- Naptárfájl (iCalendar) ---- */
@@ -136,9 +197,9 @@ export function makeIcs(items, now) {
       `DTSTART:${icsLocal(start)}`, `DTEND:${icsLocal(new Date(+start + 15 * 6e4))}`,
       `SUMMARY:${icsText(it.title)}`);
     if (it.repeat) lines.push(`RRULE:${rrule(it)}`);
-    if (it.remind) {
+    for (const m of it.remind ? it.remind.split('+') : []) {
       lines.push('BEGIN:VALARM', 'ACTION:DISPLAY', `DESCRIPTION:${icsText(it.title)}`,
-        `TRIGGER:-PT${Number(it.remind)}M`, 'END:VALARM');
+        `TRIGGER:-PT${Number(m)}M`, 'END:VALARM');
     }
     lines.push('END:VEVENT');
   }
@@ -149,7 +210,7 @@ export function makeIcs(items, now) {
 /* ---- Állapot és biztonsági mentés ---- */
 export const emptyState = () => ({
   version: 1, goals: [], ideas: [], todos: [], bills: [], savings: [], payments: [],
-  review: { on: false, day: 0, time: '18:00' },
+  rules: 2, nudge: true, nudges: [],
 });
 
 // Mentésből vagy tárolóból jövő adat ellenőrzése: csak ismert, helyes típusú mezők maradnak.
@@ -169,7 +230,11 @@ export function cleanState(raw) {
       day: Number.isInteger(x.day) && x.day >= 1 && x.day <= 31 ? x.day : Number(due.slice(8)) || 0,
     };
   };
-  const review = raw.review || {};
+  // 2-es szabály: a havi számla nem szól, a többi korábbi alapértéke 1 hét + 1 nap lett.
+  const billRules = (b) => {
+    if (raw.rules === 2 || b.remind !== '1440') return b;
+    return { ...b, remind: defaultRemind(b.repeat) };
+  };
   return {
     version: 1,
     goals: list(raw.goals, (g) => {
@@ -183,15 +248,12 @@ export function cleanState(raw) {
     }),
     ideas: list(raw.ideas, (i) => ({ id: id(i.id), title: str(i.title, 200), note: str(i.note), created: date(i.created) })),
     todos: list(raw.todos, (t) => ({ id: id(t.id), title: str(t.title, 200), done: t.done === true, ...timed(t) })),
-    bills: list(raw.bills, (b) => ({ id: id(b.id), title: str(b.title, 200), amount: num(b.amount), ...timed(b) })).filter((b) => b.due),
+    bills: list(raw.bills, (b) => ({ id: id(b.id), title: str(b.title, 200), amount: num(b.amount), ...billRules(timed(b)) })).filter((b) => b.due),
     savings: list(raw.savings, (s) => ({
       id: id(s.id), title: str(s.title, 200), target: num(s.target), saved: num(s.saved), ...timed(s), repeat: '',
     })),
     payments: list(raw.payments, (p) => ({ id: id(p.id), title: str(p.title, 200), amount: num(p.amount), date: date(p.date) })).filter((p) => p.date),
-    review: {
-      on: review.on === true,
-      day: Number.isInteger(review.day) && review.day >= 0 && review.day <= 6 ? review.day : 0,
-      time: time(review.time) || '18:00',
-    },
+    rules: 2, nudge: raw.nudge !== false,
+    nudges: list(raw.nudges, (n) => ({ at: Number.isSafeInteger(n.at) ? n.at : 0, idea: n.idea === true })).filter((n) => n.at > 0),
   };
 }

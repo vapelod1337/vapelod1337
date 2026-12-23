@@ -40,14 +40,54 @@ test('centek nem csúsznak el', () => {
   assert.equal(L.cleanState({ version: 1, bills: [{ title: 'x', due: '2026-12-10', amount: 12.5 }] }).bills[0].amount, 12.5);
 });
 test('emlékeztető időpontja', () => {
-  assert.equal(+L.reminderAt({ due: '2026-12-24', time: '10:00', remind: '1440' }), +new Date(2026, 11, 23, 10));
-  assert.equal(+L.reminderAt({ due: '2026-12-24', remind: '0' }), +new Date(2026, 11, 24, 9));
-  assert.equal(L.reminderAt({ due: '2026-12-24', remind: '' }), null);
+  assert.deepEqual(L.reminderTimes({ due: '2026-12-24', time: '10:00', remind: '1440' }), [new Date(2026, 11, 23, 10)]);
+  assert.deepEqual(L.reminderTimes({ due: '2026-12-24', remind: '10080+1440' }), [new Date(2026, 11, 17, 9), new Date(2026, 11, 23, 9)]);
+  assert.deepEqual(L.reminderTimes({ due: '2026-12-24', remind: '' }), []);
 });
-test('heti átnézés legutóbbi időpontja', () => {
-  const r = { day: 0, time: '18:00' };
-  assert.equal(+L.lastReview(r, new Date(2026, 11, 23, 12)), +new Date(2026, 11, 20, 18));
-  assert.equal(+L.lastReview(r, new Date(2026, 11, 20, 17)), +new Date(2026, 11, 13, 18));
+test('heti értesítés: 9:00-21:30, legalább 4 nap különbség, havonta egy ötlet', () => {
+  for (let run = 0; run < 200; run++) {
+    const now = new Date(2026, 11, 1 + (run % 28), 15);
+    const first = L.extendNudges([], now), n = first.map((x) => new Date(x.at));
+    assert.ok(n.length >= 25 && n.length <= 27, String(n.length));
+    const perMonth = {};
+    n.forEach((d, i) => {
+      const min = d.getHours() * 60 + d.getMinutes();
+      assert.ok(min >= 540 && min <= 1290 && d > now);
+      if (i) assert.ok(L.daysBetween(L.ymd(n[i - 1]), L.ymd(d)) >= 4);
+      if (first[i].idea) perMonth[L.ymd(d).slice(0, 7)] = (perMonth[L.ymd(d).slice(0, 7)] || 0) + 1;
+    });
+    for (const m of ['2027-01', '2027-02', '2027-03', '2027-04']) assert.equal(perMonth[m], 1);
+    // Másnap nem sorsoljuk újra, egy héttel később csak a vége bővül.
+    const later = L.extendNudges(first, new Date(+now + 7 * 864e5));
+    assert.deepEqual(later.slice(0, first.length), first);
+    assert.ok(later.length <= first.length + 2);
+  }
+});
+test('értesítési terv', () => {
+  const s = L.cleanState({
+    version: 1, rules: 2, nudge: true,
+    goals: [{ title: 'Edzés', horizon: 'month', period: '2027-01' }, { title: 'Angol', horizon: 'year', period: '2027' }],
+    ideas: [{ title: 'Autómosó', note: '', created: '2026-12-23' }],
+    bills: [{ id: 'b', title: 'Biztosítás', amount: 320.5, due: '2027-01-20', repeat: 'yearly', remind: '10080+1440' }, { title: 'Lakbér', amount: 850, due: '2027-01-05', repeat: 'monthly', remind: '' }],
+    todos: [{ title: 'Kész', done: true, due: '2027-01-02', remind: '0' }, { title: 'Heti', due: '2027-01-04', repeat: 'weekly', remind: '0' }],
+    nudges: [{ at: +new Date(2027, 0, 6, 12), idea: false }, { at: +new Date(2027, 0, 16, 12), idea: true }, { at: +new Date(2027, 1, 3, 12), idea: false }],
+  });
+  const plan = L.buildPlan(s, new Date(2026, 11, 23), new Date(2027, 1, 28));
+  const text = plan.map((p) => `${L.ymd(p.at)} ${p.title} – ${p.body}`);
+  assert.ok(text.some((t) => t.startsWith('2027-01-13 Fizetni: Biztosítás – 320,50 €')));
+  assert.ok(text.some((t) => t.startsWith('2027-01-19 Fizetni: Biztosítás')));
+  assert.ok(!text.some((t) => /Lakbér|Kész/.test(t)));
+  assert.equal(text.filter((t) => t.includes('Heti –')).length, 8);
+  assert.ok(text.includes('2027-01-06 Hogy állsz a havi céljaiddal? – Edzés'));
+  assert.ok(text.some((t) => t.startsWith('2027-01-16 Még érdekel? Autómosó')));
+  assert.ok(text.includes('2027-02-03 Mit teszel ebben a hónapban az éves célodért? – Angol'));
+});
+test('a régi számlák emlékeztetője egyszer igazodik az új szabályhoz', () => {
+  const bills = ['monthly', 'yearly', ''].map((repeat) => ({ title: 'x', due: '2027-01-05', repeat, remind: '1440' }));
+  const s = L.cleanState({ version: 1, bills });
+  assert.deepEqual(s.bills.map((b) => b.remind), ['', '10080+1440', '10080+1440']);
+  s.bills[0].remind = '1440';
+  assert.equal(L.cleanState(s).bills[0].remind, '1440');
 });
 test('naptárfájl', () => {
   const ics = L.makeIcs([{ id: 'a', title: 'Lakbér, rezsi; ' + 'ő'.repeat(60), due: '2027-01-31', time: '', repeat: 'monthly', day: 31, remind: '1440' }], new Date());

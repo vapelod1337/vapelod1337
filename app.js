@@ -1,4 +1,5 @@
 import * as L from './logic.js';
+import * as S from './sync.js';
 
 const KEY = 'celtabla', SEEN = 'celtabla-seen';
 const $ = (s) => document.querySelector(s);
@@ -9,7 +10,7 @@ const huf = (n) => `<span class="num">${L.formatEuro(n)} €</span>`;
 const cap = (s) => s[0].toUpperCase() + s.slice(1);
 const fmt = (s, o) => L.toDate(s).toLocaleDateString('hu-HU', o);
 
-const REMIND = { '': 'Nincs', 0: 'Az időpontban', 60: '1 órával előtte', 1440: '1 nappal előtte', 4320: '3 nappal előtte', 10080: '1 héttel előtte' };
+const REMIND = { '': 'Nincs', 0: 'Az időpontban', 60: '1 órával előtte', 1440: '1 nappal előtte', 4320: '3 nappal előtte', 10080: '1 héttel előtte', '10080+1440': '1 héttel és 1 nappal előtte' };
 const REPEAT = { '': 'Egyszeri', daily: 'Naponta', weekly: 'Hetente', monthly: 'Havonta', yearly: 'Évente' };
 const HORIZON = { month: 'Havi cél', year: 'Éves cél', five: '5 éves terv', ten: '10 éves terv' };
 const DAYS = ['vasárnap', 'hétfő', 'kedd', 'szerda', 'csütörtök', 'péntek', 'szombat'];
@@ -37,15 +38,19 @@ function load() {
     broken = true;
   }
 }
+const linked = () => S.available && S.info();
+const viewer = () => linked()?.role === 'viewer';
 function save() {
   try { localStorage.setItem(KEY, JSON.stringify(state)); } catch {
     toast('Nem sikerült menteni: betelt vagy le van tiltva a tárhely.');
     return false;
   }
+  if (linked() && !viewer()) { S.setInfo({ dirty: true }); pushSoon(); }
   return true;
 }
 // Módosítás visszavonási lehetőséggel.
 function change(fn, message, action) {
+  if (viewer()) { toast('Ezen a készüléken csak nézni tudod. Írni a telefonodon lehet.'); return; }
   const before = structuredClone(state);
   fn();
   const ok = save();
@@ -129,10 +134,13 @@ const views = {
       .map((x) => ({ type, x }))).sort((a, b) => byDue(a.x, b.x));
     const show = (items) => `<ul class="list">${items.map((i) => row(i.type, i.x)).join('')}</ul>`;
     const now = pick('', t), next = pick(t, soon);
-    const month = state.goals.filter((g) => g.horizon === 'month' && (g.period === t.slice(0, 7) || L.goalLate(g, new Date())));
+    const month = state.goals.filter((g) => g.horizon === 'month' && g.period === t.slice(0, 7));
+    const over = state.goals.filter((g) => g.horizon === 'month' && L.goalLate(g, new Date()));
     return `<header class="head"><h1>${cap(fmt(t, { month: 'long', day: 'numeric', weekday: 'long' }))}</h1>
       <button class="gear" data-tab="settings" aria-label="Beállítások"><svg viewBox="0 0 24 24" aria-hidden="true">${TABS.settings[1]}</svg></button></header>
       ${broken ? '<p class="empty late">A korábbi adataidat nem sikerült beolvasni. Egy másolatot megőriztünk belőlük ezen a készüléken; ha van biztonsági mentésed, a Beállításokban visszatöltheted.</p><br>' : ''}
+      ${over.length ? sec('Lezárult a hónap', over.map((g) => `<article class="card"><h3>${esc(g.title)}</h3><p class="sub">${esc(periodLabel(g))}. Mi legyen vele?</p>
+        <div class="actions"><button class="btn main" data-act="moveon" data-id="${esc(g.id)}">Átviszem</button><button class="btn" data-act="goal" data-id="${esc(g.id)}">Elértem</button><button class="btn" data-act="letgo" data-id="${esc(g.id)}">Elengedem</button></div></article>`).join('')) : ''}
       <div class="cols"><div>
       ${sec('Mára', now.length ? show(now) : empty('Mára nincs semmi. Jöhet valami a havi célodból.'), add('todos', 'Teendő'))}
       ${sec('A következő 7 nap', next.length ? show(next) : empty('A héten még nincs teendő vagy fizetnivaló.'))}
@@ -203,24 +211,31 @@ const views = {
       default: 'Még nincs engedélyezve.',
       none: 'Itt nem érhető el. iPhone-on előbb tedd ki az appot a főképernyőre, és onnan nyisd meg.',
     }[perm];
-    const r = state.review;
+    const info = linked();
+    const nudge = viewer() ? '' : `<div class="card"><label class="inline"><input type="checkbox" name="nudge" ${state.nudge ? 'checked' : ''}> Heti egy értesítés a céljaimról</label><p class="sub">Véletlen időben, 9:00 és 21:30 között. Havonta egyszer egy régebbi ötleted jön helyette.</p></div>`;
+    const local = `<div class="card"><p>${text}</p>${perm === 'default' ? '<div class="actions"><button class="btn main" data-act="notify">Értesítések engedélyezése</button></div>' : ''}</div>`;
+    const calendarCard = `<div class="card"><h3>Hogy bezárt appnál is szóljon</h3><p class="sub">Tedd át az emlékeztetőket a telefonod naptárába. Ha később módosítasz valamit, tedd át újra.</p>
+        <div class="actions"><button class="btn" data-act="icsall">Összes emlékeztető a naptárba</button></div></div>`;
+    const off = `<div class="card"><h3>Bezárt appnál is szóljon</h3><p class="sub">Az adataid titkosítva kerülnek a szerverre, és csak a saját kódoddal olvashatók.</p>
+        ${perm === 'none' ? `<p>${text}</p>` : ''}
+        <div class="actions">${perm === 'none' ? '' : '<button class="btn main" data-act="syncstart">Bekapcsolom ezen a telefonon</button>'}<button class="btn" data-act="syncjoin">Van már kódom</button></div></div>`;
+    const on = () => `<div class="card"><h3>${info.role === 'viewer' ? 'Ezen a készüléken csak nézed' : 'Be van kapcsolva'}</h3>
+        <p class="sub">${esc(syncStatus())}</p>
+        ${info.role !== 'viewer' && perm !== 'granted' ? `<p class="late">${perm === 'default' ? 'Az értesítések még nincsenek engedélyezve.' : text}</p>` : ''}
+        <div class="actions">${info.role === 'viewer' ? '<button class="btn" data-act="syncnow">Frissítés</button>' : perm === 'default' ? '<button class="btn main" data-act="notify">Értesítések engedélyezése</button>' : '<button class="btn" data-act="synctest">Próbaértesítés</button>'}<button class="btn" data-act="synccode">Kód megmutatása</button><button class="btn text danger" data-act="syncoff">Kikapcsolás</button></div></div>`;
     return `<header class="head"><h1>Beállítások</h1></header><div class="cols"><div>
-      ${sec('Értesítések', `<div class="card"><p>${text}</p>${perm === 'default' ? '<div class="actions"><button class="btn main" data-act="notify">Értesítések engedélyezése</button></div>' : ''}</div>
-        <div class="card"><h3>Hogy bezárt appnál is szóljon</h3><p class="sub">Tedd át az emlékeztetőket a telefonod naptárába. Ha később módosítasz valamit, tedd át újra.</p>
-        <div class="actions"><button class="btn" data-act="icsall">Összes emlékeztető a naptárba</button></div></div>
-        <form class="card" data-form="review"><label class="inline"><input type="checkbox" name="on" ${r.on ? 'checked' : ''}> Emlékeztess hetente a céljaimra</label>
-        <div class="two"><label class="f">Nap<select name="day">${[1, 2, 3, 4, 5, 6, 0].map((d) => `<option value="${d}" ${d === r.day ? 'selected' : ''}>${DAYS[d]}</option>`).join('')}</select></label>
-        <label class="f">Időpont<input type="time" name="time" value="${r.time}" required></label></div></form>`)}
+      ${sec('Értesítések', !S.available ? local + calendarCard + nudge : info ? on() + nudge : off + nudge)}
       </div><div>
       ${sec('Telepítés', `<div class="card">${installEvent ? '<div class="actions"><button class="btn main" data-act="install">Telepítés erre a készülékre</button></div><br>' : ''}
         <p><b>iPhone:</b> Safari, Megosztás gomb, Főképernyőhöz adás.</p><br><p><b>Android:</b> Chrome, ⋮ menü, Telepítés.</p><br><p><b>MacBook:</b> Safari, Fájl menü, Hozzáadás a Dockhoz. Chrome-ban a címsor végén lévő telepítés ikon.</p></div>`)}
-      ${sec('Adatok', `<div class="card"><p>Minden adatod csak ezen a készüléken van. A telefon és a MacBook között mentéssel tudod átvinni.</p>
-        <div class="actions"><button class="btn" data-act="export">Mentés fájlba</button><button class="btn" data-act="import">Visszatöltés</button></div></div>`)}
+      ${sec('Adatok', `<div class="card"><p>${info ? 'Az adataid ezen a készüléken és titkosítva a szerveren vannak.' : 'Minden adatod csak ezen a készüléken van.'}</p>
+        <div class="actions"><button class="btn" data-act="export">Mentés fájlba</button>${viewer() ? '' : '<button class="btn" data-act="import">Visszatöltés</button>'}</div></div>`)}
       </div></div>`;
   },
 };
 
 function render() {
+  document.body.classList.toggle('viewer', !!viewer());
   const open = new Set([...document.querySelectorAll('details[open]')].map((d) => d.dataset.key));
   $('#nav').innerHTML = `<div class="brand"><img src="icons/icon.svg" alt="">Céltábla</div>${Object.entries(TABS).map(([k, [name, svg]]) =>
     `<button data-tab="${k}" ${k === tab ? 'aria-current="page"' : ''}><svg viewBox="0 0 24 24" aria-hidden="true">${svg}</svg>${name}</button>`).join('')}`;
@@ -255,7 +270,7 @@ function dialog(title, body, onsubmit, { remove, submit = 'Mentés' } = {}) {
   form.onsubmit = (e) => {
     e.preventDefault();
     const problem = onsubmit(Object.fromEntries(new FormData(form)));
-    if (problem) { error.textContent = problem; error.hidden = false; } else d.close();
+    if (typeof problem === 'string') { error.textContent = problem; error.hidden = false; } else d.close();
   };
   d.onclick = (e) => {
     const x = e.target.dataset.x;
@@ -282,7 +297,7 @@ function openForm(type, item, horizon = 'month', idea = null) {
     if (type === 'bills') body += amount('amount', 'Összeg (€)', x.amount);
     if (type === 'savings') body += `<div class="two">${amount('target', 'Cél (€)', x.target)}${amount('saved', 'Már megvan (€)', x.saved ?? 0)}</div>`;
     const date = field(type === 'bills' ? 'Esedékes' : type === 'savings' ? 'Mikorra kell?' : 'Határidő', `<input type="date" name="due" min="2000-01-01" max="2099-12-31" value="${x.due || ''}">`);
-    const remind = field('Emlékeztető', `<select name="remind">${options(REMIND, x.remind ?? (type === 'bills' ? '1440' : ''))}</select>`);
+    const remind = field('Emlékeztető', `<select name="remind">${options(REMIND, x.remind ?? (type === 'bills' ? L.defaultRemind('') : ''))}</select>`);
     body += `<div class="two">${date}${field('Időpont', `<input type="time" name="time" value="${x.time || ''}">`)}</div>`;
     body += type === 'savings' ? remind : `<div class="two">${remind}${field('Ismétlődés', `<select name="repeat">${options(REPEAT, x.repeat || '')}</select>`)}</div>`;
   }
@@ -307,9 +322,15 @@ function openForm(type, item, horizon = 'month', idea = null) {
       if (item) Object.assign(find(type, id), data);
       else state[type].push({ id, ...(type === 'goals' && { done: false, steps: [] }), ...(type === 'todos' && { done: false }), ...(type === 'savings' && { repeat: '' }), ...data });
       if (idea) drop('ideas', idea.id);
-    }, idea ? 'Átkerült a célok közé' : 'Mentve', data.remind ? ['Naptárba is', () => calendar([entry(type, find(type, id))])] : undefined);
+    }, idea ? 'Átkerült a célok közé' : 'Mentve', data.remind && !S.available ? ['Naptárba is', () => calendar([entry(type, find(type, id))])] : undefined);
     if (data.remind) checkReminders();
   }, { remove: item && (() => change(() => drop(type, item.id), 'Törölve')) });
+  if (type === 'bills' && !item) {
+    // Új tételnél az ismétlődés dönti el, szóljon-e, amíg kézzel át nem állítod.
+    let touched = false;
+    form.remind.onchange = () => { touched = true; };
+    form.repeat.onchange = () => { if (!touched) form.remind.value = L.defaultRemind(form.repeat.value); };
+  }
   if (type === 'goals') form.horizon.onchange = () => { form.period.innerHTML = periodOptions(form.horizon.value); };
 }
 
@@ -327,15 +348,10 @@ const entry = (type, x) => ({
 });
 const calendar = (items) => download('celtabla.ics', 'text/calendar;charset=utf-8', L.makeIcs(items, new Date()));
 const reminders = () => ['todos', 'bills', 'savings'].flatMap((type) => state[type]
-  .filter((x) => L.reminderAt(x) && !(type === 'savings' && x.saved >= x.target)).map((x) => entry(type, x)));
+  .filter((x) => L.reminderTimes(x).length && !(type === 'savings' && x.saved >= x.target)).map((x) => entry(type, x)));
 
 function exportAll() {
-  const r = state.review, items = reminders();
-  if (r.on) {
-    let due = today();
-    while (L.toDate(due).getDay() !== r.day) due = L.addDays(due, 1);
-    items.push({ id: 'heti-atnezes', title: 'Nézd át a céljaidat', due, time: r.time, repeat: 'weekly', remind: '0' });
-  }
+  const items = reminders();
   if (items.length) calendar(items);
   else toast('Még nincs emlékeztetős tételed.');
 }
@@ -355,19 +371,15 @@ function importFile() {
 /* ---- Értesítések nyitott app mellett ---- */
 let checking = false;
 async function checkReminders() {
-  if (checking || !('Notification' in window) || Notification.permission !== 'granted') return;
+  if (checking || linked() || !('Notification' in window) || Notification.permission !== 'granted') return;
   checking = true;
   try {
     const now = new Date();
     let seen;
     try { seen = new Set(JSON.parse(localStorage.getItem(SEEN)) || []); } catch { seen = new Set(); }
-    const due = reminders().map((x) => ({ title: x.title, body: when(x.due, x.time), at: L.reminderAt(x), key: `${x.id}|${x.due}|${x.time}|${x.remind}` }));
-    if (state.review.on) {
-      const at = L.lastReview(state.review, now);
-      due.push({ title: 'Nézd át a céljaidat', body: 'Hol tartasz, és mi a következő lépés?', at, key: `review|${+at}` });
-    }
+    const due = L.buildPlan(state, new Date(now - 864e5), now);
     // Egy napnál régebbi emlékeztetővel már nem zavarunk, a Ma oldalon úgyis látszik.
-    const fresh = due.filter((x) => x.at <= now && now - x.at < 864e5 && !seen.has(x.key));
+    const fresh = due.filter((x) => !seen.has(x.key));
     if (!fresh.length) return;
     const reg = await navigator.serviceWorker.ready;
     const show = fresh.length > 3
@@ -376,6 +388,124 @@ async function checkReminders() {
     fresh.forEach((x) => seen.add(x.key));
     localStorage.setItem(SEEN, JSON.stringify([...seen].slice(-300)));
   } finally { checking = false; }
+}
+
+/* ---- Szinkron ---- */
+function refreshNudges() {
+  if (viewer()) return;
+  const next = L.extendNudges(state.nudges, new Date());
+  if (JSON.stringify(next) === JSON.stringify(state.nudges)) return;
+  state.nudges = next;
+  save();
+}
+const horizon = () => L.buildPlan(state, new Date(), new Date(Date.now() + 182 * 864e5));
+let pushTimer, syncing = null, syncError = '';
+function pushSoon() {
+  clearTimeout(pushTimer);
+  pushTimer = setTimeout(() => sync(), 1500);
+}
+function syncStatus() {
+  if (syncError) return syncError;
+  const i = S.info();
+  return i.dirty ? 'Feltöltésre vár' : `Utoljára frissítve: ${new Date(i.synced).toLocaleString('hu-HU', { month: 'short', day: 'numeric', hour: '2-digit', minute: '2-digit' })}`;
+}
+const showStatus = () => { if (tab === 'settings' && !$('#dialog').open) render(); };
+
+// Fő készülék: feltölt, ha van változás, és naponta egyszer. Néző: 5 percenként letölt.
+function sync(force) {
+  syncing ||= runSync(force).finally(() => { syncing = null; });
+  return syncing;
+}
+async function runSync(force) {
+  const i = linked();
+  if (!i) return;
+  const age = Date.now() - i.synced;
+  if (!force && !i.dirty && age < (i.role === 'viewer' ? 3e5 : 864e5)) return;
+  try {
+    if (i.role === 'viewer') {
+      const next = L.cleanState(await S.download());
+      if (JSON.stringify(next) !== JSON.stringify(state)) {
+        state = next;
+        localStorage.setItem(KEY, JSON.stringify(state));
+        if (!$('#dialog').open) render();
+      }
+      S.setInfo({ synced: Date.now() });
+    } else {
+      refreshNudges();
+      S.setInfo({ dirty: false });
+      try { await S.upload(state, horizon()); } catch (e) { S.setInfo({ dirty: true }); throw e; }
+      S.setInfo({ synced: Date.now() });
+    }
+    syncError = '';
+  } catch (e) {
+    if (e.status === 409) {
+      // Egy másik készülék átvette az írást; innentől itt csak nézni lehet.
+      S.setInfo({ role: 'viewer', dirty: false, synced: 0 });
+      toast('Egy másik készüléked lett a fő készülék. Itt mostantól csak nézni tudod.');
+    } else if (e.status === 404 || e.status === 403) syncError = 'A szerveren már nincs meg az adatod. Kapcsold ki, majd be újra.';
+    else syncError = 'Most nem érhető el a szerver. Magától újrapróbáljuk.';
+  }
+  showStatus();
+}
+
+function showCode(code, title, submit, done) {
+  dialog(title, `<p>Ezzel kapod vissza az adataidat, ha elveszik a telefonod, és ezzel nézheted meg őket a MacBookon. Mentsd el a Jelszavak appba. Ha elvész, senki sem tudja pótolni.</p>
+    <p class="code">${code}</p><button type="button" class="btn" data-x="copy">Másolás</button>`, done, { submit });
+  $('#dialog [data-x=copy]').addEventListener('click', async (e) => {
+    const b = e.currentTarget;
+    b.textContent = await navigator.clipboard.writeText(code).then(() => 'Másolva', () => 'Jelöld ki, és másold kézzel');
+  });
+}
+async function syncstart() {
+  const perm = await Notification.requestPermission();
+  if (perm !== 'granted') { toast('Az értesítés nincs engedélyezve. A telefon beállításaiban tudod bekapcsolni.'); render(); return; }
+  const code = S.newCode();
+  showCode(code, 'A helyreállító kódod', 'Elmentettem', () => begin(code));
+}
+async function begin(code, takeover = false) {
+  const device = uid();
+  toast('Kapcsolódás…');
+  try {
+    refreshNudges();
+    const r = await S.upload(state, horizon(), { code, device, takeover });
+    await S.connect(code, 'writer', device);
+    syncError = '';
+    toast(r.push ? 'Kész, mostantól bezárt appnál is szólunk.' : 'Az adataid mentve vannak, de az értesítés nem kapcsolódott be. Próbáld a Próbaértesítés gombot.');
+  } catch (e) {
+    toast(e.status === 403 ? 'Ehhez a szerverhez már tartozik egy kód. Válaszd a „Van már kódom” gombot.' : 'Nem sikerült kapcsolódni. Próbáld újra később.');
+  }
+  render();
+}
+function syncjoin() {
+  dialog('Van már kódom', `${field('Helyreállító kód', '<input name="code" autocomplete="off" autocapitalize="characters" spellcheck="false" placeholder="XXXXX-XXXXX-XXXXX-XXXXX-XXXXX" required>')}
+    ${field('Mire használod ezt a készüléket?', '<select name="role"><option value="viewer">Csak nézem rajta (MacBook)</option><option value="writer">Ez az új fő telefonom</option></select>')}
+    <p class="sub">Az itteni adatokat lecseréli a szerveren lévő mentés.</p>`, (v) => {
+    const code = S.parseCode(v.code);
+    if (!code) return 'A kód 25 betűből és számból áll. Ellenőrizd, hogy teljes-e.';
+    join(code, v.role);
+  }, { submit: 'Kapcsolódás' });
+}
+async function join(code, role) {
+  // Az engedélykérésnek közvetlenül a gombnyomás után kell jönnie.
+  if (role === 'writer' && 'Notification' in window) await Notification.requestPermission();
+  let next;
+  try { next = L.cleanState(await S.download(code)); } catch (e) {
+    toast(e.status === 403 || e.status === 404 ? 'Ehhez a kódhoz nem tartozik mentés.' : 'Nem sikerült kapcsolódni. Próbáld újra később.');
+    return;
+  }
+  state = next;
+  localStorage.setItem(KEY, JSON.stringify(state));
+  if (role === 'writer') return begin(code, true);
+  await S.connect(code, 'viewer', uid());
+  render();
+  toast('Kész, itt mostantól az aktuális adataidat látod.');
+}
+function syncoff() {
+  const watch = viewer();
+  dialog('Kikapcsolás', `<p>${watch ? 'Ez a készülék nem frissül tovább. A telefonodon minden marad.' : 'Bezárt appnál nem jön több értesítés, és a szerveren tárolt mentés törlődik. Az adataid ezen a készüléken megmaradnak.'}</p>`, () => {
+    clearTimeout(pushTimer);
+    S.disconnect(!watch).then(() => { syncError = ''; toast('Kikapcsolva'); render(); }, () => toast('Nem sikerült elérni a szervert, ezért még be van kapcsolva.'));
+  }, { submit: 'Kikapcsolom' });
 }
 
 /* ---- Események ---- */
@@ -398,6 +528,7 @@ const actions = {
   step(d) { const s = find('goals', d.id).steps.find((q) => q.id === d.step); change(() => { s.done = !s.done; }); },
   delstep(d) { const g = find('goals', d.id); change(() => { g.steps = g.steps.filter((s) => s.id !== d.step); }, 'Lépés törölve'); },
   togoal: (d) => openForm('goals', null, 'year', find('ideas', d.id)),
+  letgo: (d) => change(() => drop('goals', d.id), 'Elengedted'),
   moveon(d) { const g = find('goals', d.id); change(() => { g.period = L.goalPeriod(g.horizon, new Date()); }, 'Átvittük'); },
   cleardone: () => change(() => { state.todos = state.todos.filter((x) => !x.done); }, 'Elvégzettek törölve'),
   deposit(d) {
@@ -408,9 +539,14 @@ const actions = {
       change(() => { s.saved = L.cents(s.saved + n); }, `${L.formatEuro(n)} € félretéve`);
     });
   },
-  async notify() { await Notification.requestPermission(); render(); checkReminders(); },
+  async notify() { await Notification.requestPermission(); render(); checkReminders(); if (linked()) sync(true); },
   async install() { const e = installEvent; installEvent = null; await e.prompt(); render(); },
   icsall: exportAll,
+  // Előbb szinkronizál, hogy egy lejárt feliratkozás is megújuljon.
+  synctest: async () => toast(await sync(true).then(S.test).catch(() => false) ? 'Elküldtük. Pár másodpercen belül meg kell jönnie.' : 'Nem sikerült elküldeni. Ellenőrizd a netet és az értesítések engedélyét.'),
+  syncnow: () => sync(true),
+  syncstart, syncjoin, syncoff,
+  synccode: () => showCode(S.info().code, 'Helyreállító kód', 'Kész', () => {}),
   export: () => download(`celtabla-mentes-${today()}.json`, 'application/json', JSON.stringify(state, null, 2)),
   import: importFile,
 };
@@ -446,10 +582,7 @@ $('#main').addEventListener('submit', (e) => {
   }
 });
 $('#main').addEventListener('change', (e) => {
-  const f = e.target.closest('[data-form=review]');
-  if (!f || !f.elements.time.value) return;
-  state.review = { on: f.elements.on.checked, day: Number(f.elements.day.value), time: f.elements.time.value };
-  if (save()) toast('Mentve');
+  if (e.target.name === 'nudge') change(() => { state.nudge = e.target.checked; }, 'Mentve');
 });
 addEventListener('hashchange', () => go(location.hash.slice(1)));
 addEventListener('storage', (e) => { if (e.key === KEY) { load(); render(); } });
@@ -459,12 +592,15 @@ let shownDay = today();
 function wake() {
   checkReminders();
   const typing = document.activeElement?.matches('input, textarea, select');
+  sync();
   if (shownDay !== today() && !typing && !$('#dialog').open) { shownDay = today(); render(); }
 }
 document.addEventListener('visibilitychange', () => { if (!document.hidden) wake(); });
 setInterval(wake, 30000);
+addEventListener('online', () => sync());
 
 load();
+refreshNudges();
 go(location.hash.slice(1));
-if ('serviceWorker' in navigator) navigator.serviceWorker.register('sw.js').then(checkReminders);
+if ('serviceWorker' in navigator) navigator.serviceWorker.register('sw.js').then(() => { checkReminders(); sync(); });
 navigator.storage?.persist?.();

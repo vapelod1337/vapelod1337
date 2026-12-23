@@ -1,0 +1,9 @@
+{
+  "$schema": "node_modules/wrangler/config-schema.json",
+  "name": "celtabla",
+  "main": "src/index.js",
+  "compatibility_date": "2026-01-01",
+  "durable_objects": { "bindings": [{ "name": "VAULT", "class_name": "Vault" }] },
+  "migrations": [{ "tag": "v1", "new_sqlite_classes": ["Vault"] }],
+  "vars": { "APP_ORIGIN": "https://vapelod1337.github.io", "APP_URL": "https://vapelod1337.github.io/vapelod1337/" }
+}

@@ -16,8 +16,15 @@ Az app címe ezután `https://vapelod1337.github.io/vapelod1337/`.
 
 ## Jó tudni
 
-- Az adatok csak az adott készüléken vannak, a repóba semmi sem kerül. Készülékek között a Beállítások → Mentés fájlba / Visszatöltés viszi át őket; nincs automatikus szinkron.
-- Az app saját értesítései nyitott app mellett érkeznek. Bezárt appnál a naptárba áttett emlékeztetők szólnak. Egyes naptárak (például a Google) importkor a saját alapértelmezett emlékeztetőjüket használhatják.
+- A repóba semmilyen személyes adat nem kerül.
+- `config.js`: a háttérszerver címe. Amíg üres, az adatok csak a készüléken vannak, és bezárt appnál csak a naptárba áttett emlékeztetők szólnak.
+- Szerverrel az adat és az értesítések szövege a készüléken, a helyreállító kódból képzett kulccsal titkosítódik. A szerver csak az időpontokat és a méretet látja.
+- Egy fő készülék ír, a többi csak olvas.
+
+## Háttérszerver
+
+`server/`: egyfelhasználós Cloudflare Worker, egy Durable Objecttel. Az elsőként csatlakozó kód lefoglalja.
+Telepítés: `cd server && npm install && npx wrangler deploy`, majd a kapott cím a `config.js`-be és az `index.html` CSP-jének `connect-src` részébe kerül.
 
 ## Fejlesztés
 
