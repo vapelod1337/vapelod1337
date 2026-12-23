@@ -124,3 +124,8 @@ test('edzésterv beillesztése', () => {
   const s = L.cleanState({ version: 1 });
   assert.deepEqual([s.workouts, s.trainLog, s.weekA], [[], [], '2026-12-21']);
 });
+test('állandó havi kiadás', () => {
+  const bills = [{ amount: 850, repeat: 'monthly' }, { amount: 45.9, repeat: 'monthly' }, { amount: 120, repeat: 'yearly' }, { amount: 12, repeat: 'weekly' }, { amount: 999, repeat: '' }];
+  assert.deepEqual(L.fixedCosts(bills), { monthly: 895.9, average: 957.9 });
+  assert.deepEqual(L.fixedCosts([]), { monthly: 0, average: 0 });
+});

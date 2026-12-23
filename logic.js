@@ -49,6 +49,16 @@ export function occurrences(item, until) {
 export const totalDue = (bills, until) =>
   cents(bills.reduce((sum, b) => sum + b.amount * occurrences(b, until), 0));
 
+// Állandó kiadás: a havi tételek összege, és az átlag a többi ismétlődővel (éves, heti, napi) együtt.
+export function fixedCosts(bills) {
+  const perYear = { daily: 365, weekly: 52, monthly: 12, yearly: 1 };
+  const sum = (list, f) => cents(list.reduce((n, b) => n + f(b), 0));
+  return {
+    monthly: sum(bills.filter((b) => b.repeat === 'monthly'), (b) => b.amount),
+    average: sum(bills, (b) => (b.amount * (perYear[b.repeat] || 0)) / 12),
+  };
+}
+
 // Mennyit kell havonta félretenni, hogy a határidőre meglegyen.
 export function monthlyNeed(s, today) {
   const left = Math.round(Math.max(0, s.target - s.saved) * 100);

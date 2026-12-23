@@ -207,9 +207,11 @@ const views = {
   money() {
     const t = today(), bills = [...state.bills].sort(byDue), savings = [...state.savings].sort(byDue);
     const paid = state.payments.filter((p) => p.date.slice(0, 7) === t.slice(0, 7));
+    const fixed = L.fixedCosts(bills);
     const sum = (a) => a.reduce((s, p) => s + p.amount, 0);
     return `<header class="head"><h1>Pénz</h1></header>
-      <div class="sum"><div><span class="sub">Fizetnivaló 30 napon belül</span><strong>${huf(L.totalDue(bills, L.addDays(t, 30)))}</strong></div>
+      <div class="sum"><div><span class="sub">Állandó havi kiadás</span><strong>${huf(fixed.monthly)}</strong>${fixed.average !== fixed.monthly ? `<span class="sub">az éves és heti tételekkel átlagosan ${huf(fixed.average)}</span>` : ''}</div>
+      <div><span class="sub">Fizetnivaló 30 napon belül</span><strong>${huf(L.totalDue(bills, L.addDays(t, 30)))}</strong></div>
       <div><span class="sub">Félretennivaló havonta</span><strong>${huf(savings.reduce((s, x) => s + L.monthlyNeed(x, t), 0))}</strong></div></div>
       <div class="cols"><div>
       ${sec('Ki kell fizetni', bills.length ? list('bills', bills) : empty('Lakbér, rezsi, biztosítás: írd be, mennyi és mikor esedékes.'), add('bills', 'Tétel'))}
