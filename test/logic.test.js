@@ -109,3 +109,18 @@ test('mentés ellenőrzése', () => {
   assert.equal(L.cleanState({ version: 1, ideas: [{ title: 'Autómosó', created: '2026-12-23' }] }).ideas[0].title, 'Autómosó');
   assert.deepEqual(L.cleanState(JSON.parse(JSON.stringify(s))), s);
 });
+test('A és B hét váltakozik, évfordulón is', () => {
+  const types = ['2026-12-21', '2026-12-27', '2026-12-28', '2027-01-03', '2027-01-04', '2026-12-20', '2027-03-29'].map((d) => L.weekType('2026-12-21', d));
+  assert.deepEqual(types, ['A', 'A', 'B', 'B', 'A', 'B', 'A']);
+});
+test('edzésterv beillesztése', () => {
+  const w = L.parseWorkouts('A hét\nHétfő – Mell, tricepsz\r\nFekvenyomás 4×8\nTolódzkodás\n\nHát\nEvezés\n\nB hét:\n\nKedd\nGuggolás 5×5\n');
+  assert.deepEqual(w, [
+    { week: 'A', day: 1, title: 'Mell, tricepsz', note: 'Fekvenyomás 4×8\nTolódzkodás' },
+    { week: 'A', day: 0, title: 'Hát', note: 'Evezés' },
+    { week: 'B', day: 2, title: 'Kedd', note: 'Guggolás 5×5' },
+  ]);
+  assert.deepEqual(L.parseWorkouts('\n \n'), []);
+  const s = L.cleanState({ version: 1 });
+  assert.deepEqual([s.workouts, s.trainLog, s.weekA], [[], [], '2026-12-21']);
+});

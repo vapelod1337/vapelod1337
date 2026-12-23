@@ -148,3 +148,6 @@ dialog .danger { margin-right: auto; }
 /* Csak olvasható készülék */
 .viewer :is([data-act=new], .quick, .x, .gone, [data-act=togoal], [data-act=deposit], [data-act=cleardone], [data-act=moveon], [data-act=letgo], .card [data-act=edit], .card .actions [data-act=goal]) { display: none; }
 .viewer :is(.check, .row .open) { pointer-events: none; }
+
+.card .top.plain { margin-left: 0; }
+.viewer :is([data-act=swapweek], [data-act=pasteplan]) { display: none; }

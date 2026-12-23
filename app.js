@@ -14,12 +14,13 @@ const REMIND = { '': 'Nincs', 0: 'Az időpontban', 60: '1 órával előtte', 144
 const REPEAT = { '': 'Egyszeri', daily: 'Naponta', weekly: 'Hetente', monthly: 'Havonta', yearly: 'Évente' };
 const HORIZON = { month: 'Havi cél', year: 'Éves cél', five: '5 éves terv', ten: '10 éves terv' };
 const DAYS = ['vasárnap', 'hétfő', 'kedd', 'szerda', 'csütörtök', 'péntek', 'szombat'];
-const TYPE = { goals: 'cél', ideas: 'ötlet', todos: 'teendő', bills: 'fizetnivaló', savings: 'félretétel' };
+const TYPE = { goals: 'cél', ideas: 'ötlet', workouts: 'edzés', todos: 'teendő', bills: 'fizetnivaló', savings: 'félretétel' };
 const TABS = {
   today: ['Ma', '<circle cx="12" cy="12" r="4"/><path d="M12 2v2M12 20v2M2 12h2M20 12h2M5 5l1.4 1.4M17.6 17.6 19 19M19 5l-1.4 1.4M6.4 17.6 5 19"/>'],
   goals: ['Célok', '<circle cx="12" cy="12" r="9"/><circle cx="12" cy="12" r="4.5"/><path d="M12 12h.01"/>'],
   todos: ['Teendők', '<path d="m3 6 2 2 3-4M3 17l2 2 3-4M12 6h9M12 18h9"/>'],
   money: ['Pénz', '<rect x="3" y="6" width="18" height="13" rx="3"/><path d="M3 10h18M15 15h2"/>'],
+  training: ['Edzés', '<path d="M7 7v10M4 9.5v5M17 7v10M20 9.5v5M7 12h10"/>'],
   ideas: ['Ötletek', '<path d="M9 18h6M10 21.5h4M8.5 15C6.7 13.8 6 12 6 9.5a6 6 0 0 1 12 0c0 2.5-.7 4.3-2.5 5.5z"/>'],
   settings: ['Beállítások', '<path d="M4 7h9M19 7h1M4 17h1M11 17h9"/><circle cx="16" cy="7" r="2.5"/><circle cx="8" cy="17" r="2.5"/>'],
 };
@@ -126,7 +127,34 @@ function goalCard(g) {
   </article>`;
 }
 
+// day: 1 = hétfő … 7 = vasárnap, 0 = bármikor
+const dayName = (d) => (d ? cap(DAYS[d % 7]) : 'Bármikor');
+const weekLog = (week) => state.trainLog.find((l) => l.week === week)?.done || [];
+const weekRange = (m) => `${fmt(m, { month: 'short', day: 'numeric' })} – ${fmt(L.addDays(m, 6), { month: 'short', day: 'numeric' })}`;
+function workoutCard(w, tick) {
+  const done = tick && weekLog(L.monday(today())).includes(w.id);
+  return `<article class="card ${done ? 'done' : ''}"><div class="top ${tick ? '' : 'plain'}">${tick ? check('train', w.id, done, `Megvolt: ${w.title}`) : ''}
+    <div><h3>${esc(w.title)}</h3><p class="sub">${dayName(w.day)}${done ? ' · megvolt' : ''}</p></div>
+    <button class="btn text" data-act="edit" data-type="workouts" data-id="${esc(w.id)}" aria-label="${esc(w.title)} szerkesztése">Szerkesztés</button></div>
+    ${w.note ? `<p class="note">${esc(w.note)}</p>` : ''}</article>`;
+}
+
 const views = {
+  training() {
+    const m = L.monday(today()), type = L.weekType(state.weekA, m), other = type === 'A' ? 'B' : 'A';
+    const of = (k) => state.workouts.filter((w) => w.week === k).sort(L.byWeekday);
+    const now = of(type), next = of(other), n = now.filter((w) => weekLog(m).includes(w.id)).length;
+    const past = state.trainLog.filter((l) => l.week < m && l.done.length).sort((a, b) => b.week.localeCompare(a.week)).slice(0, 12);
+    return `<header class="head"><h1>Edzés</h1><button class="btn" data-act="pasteplan">Terv beillesztése</button></header>
+      <div class="cols"><div>
+      ${sec(`Ez a hét: ${type} hét`, `<div class="between sub"><span>${esc(weekRange(m))}</span>${now.length ? `<span>${n}/${now.length} edzés megvolt</span>` : ''}</div>
+        ${now.length ? `<progress max="${now.length}" value="${n}" aria-label="Heti edzések"></progress>${now.map((w) => workoutCard(w, true)).join('')}` : `<br>${empty(`Az ${type} hétre még nincs edzés.`.replace('Az B', 'A B'))}`}
+        <button class="btn text" data-act="swapweek">Ez a hét inkább ${other} hét</button>`, add('workouts', 'Edzés', `data-horizon="${type}"`))}
+      </div><div>
+      ${sec(`Jövő hét: ${other} hét`, next.map((w) => workoutCard(w, false)).join('') || empty('Erre a hétre még nincs edzés.'), add('workouts', 'Edzés', `data-horizon="${other}"`))}
+      ${past.length ? `<details data-key="w"><summary>Korábbi hetek</summary><ul class="list">${past.map((l) => `<li class="row"><div class="open"><b>${esc(weekRange(l.week))}</b><small>${L.weekType(state.weekA, l.week)} hét</small></div><span class="num">${l.done.length} edzés</span></li>`).join('')}</ul></details>` : ''}
+      </div></div>`;
+  },
   today() {
     const t = today(), soon = L.addDays(t, 7);
     const pick = (from, to) => ['todos', 'bills', 'savings'].flatMap((type) => state[type]
@@ -135,12 +163,14 @@ const views = {
     const show = (items) => `<ul class="list">${items.map((i) => row(i.type, i.x)).join('')}</ul>`;
     const now = pick('', t), next = pick(t, soon);
     const month = state.goals.filter((g) => g.horizon === 'month' && g.period === t.slice(0, 7));
+    const train = state.workouts.filter((w) => w.day === (L.toDate(t).getDay() || 7) && w.week === L.weekType(state.weekA, t));
     const over = state.goals.filter((g) => g.horizon === 'month' && L.goalLate(g, new Date()));
     return `<header class="head"><h1>${cap(fmt(t, { month: 'long', day: 'numeric', weekday: 'long' }))}</h1>
       <button class="gear" data-tab="settings" aria-label="Beállítások"><svg viewBox="0 0 24 24" aria-hidden="true">${TABS.settings[1]}</svg></button></header>
       ${broken ? '<p class="empty late">A korábbi adataidat nem sikerült beolvasni. Egy másolatot megőriztünk belőlük ezen a készüléken; ha van biztonsági mentésed, a Beállításokban visszatöltheted.</p><br>' : ''}
       ${over.length ? sec('Lezárult a hónap', over.map((g) => `<article class="card"><h3>${esc(g.title)}</h3><p class="sub">${esc(periodLabel(g))}. Mi legyen vele?</p>
         <div class="actions"><button class="btn main" data-act="moveon" data-id="${esc(g.id)}">Átviszem</button><button class="btn" data-act="goal" data-id="${esc(g.id)}">Elértem</button><button class="btn" data-act="letgo" data-id="${esc(g.id)}">Elengedem</button></div></article>`).join('')) : ''}
+      ${train.length ? sec('Mai edzés', train.map((w) => workoutCard(w, true)).join('')) : ''}
       <div class="cols"><div>
       ${sec('Mára', now.length ? show(now) : empty('Mára nincs semmi. Jöhet valami a havi célodból.'), add('todos', 'Teendő'))}
       ${sec('A következő 7 nap', next.length ? show(next) : empty('A héten még nincs teendő vagy fizetnivaló.'))}
@@ -284,13 +314,17 @@ function dialog(title, body, onsubmit, { remove, submit = 'Mentés' } = {}) {
 // idea: ebből az ötletből lesz cél; mentéskor az ötlet átkerül a célok közé.
 function openForm(type, item, horizon = 'month', idea = null) {
   const x = item || idea || {};
-  let body = field(type === 'goals' ? 'Mi a cél?' : type === 'ideas' ? 'Mi az ötlet?' : type === 'savings' ? 'Mire gyűjtesz?' : type === 'bills' ? 'Mit kell kifizetni?' : 'Mi a teendő?',
+  let body = field(type === 'goals' ? 'Mi a cél?' : type === 'ideas' ? 'Mi az ötlet?' : type === 'workouts' ? 'Mi az edzés neve?' : type === 'savings' ? 'Mire gyűjtesz?' : type === 'bills' ? 'Mit kell kifizetni?' : 'Mi a teendő?',
     `<input name="title" maxlength="200" value="${esc(x.title || '')}" autocomplete="off" autofocus required>`);
   if (type === 'goals') {
     const h = x.horizon || horizon;
     body += `<div class="two">${field('Időtáv', `<select name="horizon">${options(HORIZON, h)}</select>`)}
       ${field('Meddig?', `<select name="period">${periodOptions(h, x.period)}</select>`)}</div>
       ${field('Jegyzet', `<textarea name="note" maxlength="2000" placeholder="Miért fontos? Miből látod, hogy sikerült?">${esc(x.note || '')}</textarea>`)}`;
+  } else if (type === 'workouts') {
+    body += `<div class="two">${field('Melyik hét?', `<select name="week">${options({ A: 'A hét', B: 'B hét' }, x.week || horizon)}</select>`)}
+      ${field('Nap', `<select name="day">${[0, 1, 2, 3, 4, 5, 6, 7].map((d) => `<option value="${d}" ${d === (x.day || 0) ? 'selected' : ''}>${dayName(d)}</option>`).join('')}</select>`)}</div>
+      ${field('Gyakorlatok', `<textarea name="note" rows="8" maxlength="4000" placeholder="Fekvenyomás 4×8&#10;Evezés 4×10">${esc(x.note || '')}</textarea>`)}`;
   } else if (type === 'ideas') {
     body += field('Részletek', `<textarea name="note" rows="6" maxlength="2000" placeholder="Hol, kinek, mennyiből? Mi lenne az első lépés?">${esc(x.note || '')}</textarea>`);
   } else {
@@ -310,6 +344,7 @@ function openForm(type, item, horizon = 'month', idea = null) {
       data[k] = L.parseAmount(v[k]);
       if (Number.isNaN(data[k]) || (k !== 'saved' && !data[k])) return `Számmal add meg a(z) ${label}, például 12,50.`;
     }
+    if (type === 'workouts') data.day = Number(v.day);
     if ('due' in v) {
       if (type === 'bills' && !v.due) return 'Add meg, mikor esedékes.';
       if (!v.due && (v.remind || v.repeat || v.time)) return 'Időponthoz, emlékeztetőhöz és ismétlődéshez dátum is kell.';
@@ -360,7 +395,7 @@ function importFile() {
   input.onchange = async () => {
     try {
       const next = L.cleanState(JSON.parse(await input.files[0].text()));
-      const n = next.goals.length + next.ideas.length + next.todos.length + next.bills.length + next.savings.length;
+      const n = next.goals.length + next.ideas.length + next.workouts.length + next.todos.length + next.bills.length + next.savings.length;
       dialog('Visszatöltés', `<p>A mentésben ${n} tétel van. Ezek lecserélik mindazt, ami most ezen a készüléken van.</p>`,
         () => { broken = false; change(() => { state = next; }, 'Visszatöltve'); }, { submit: 'Lecserélés' });
     } catch { toast('Ezt a fájlt nem lehet visszatölteni. Céltábla-mentést válassz.'); }
@@ -527,6 +562,26 @@ const actions = {
   goal(d) { const g = find('goals', d.id); change(() => { g.done = !g.done; }, g.done ? 'Újra nyitva' : 'Elérted, gratulálunk!'); },
   step(d) { const s = find('goals', d.id).steps.find((q) => q.id === d.step); change(() => { s.done = !s.done; }); },
   delstep(d) { const g = find('goals', d.id); change(() => { g.steps = g.steps.filter((s) => s.id !== d.step); }, 'Lépés törölve'); },
+  train(d) {
+    const week = L.monday(today()), was = weekLog(week).includes(d.id);
+    change(() => {
+      let l = state.trainLog.find((x) => x.week === week);
+      if (!l) state.trainLog.push(l = { week, done: [] });
+      l.done = was ? l.done.filter((x) => x !== d.id) : [...l.done, d.id];
+    }, was ? 'Pipa levéve' : 'Szép munka, megvolt!');
+  },
+  swapweek() {
+    const m = L.monday(today());
+    change(() => { state.weekA = L.weekType(state.weekA, m) === 'A' ? L.addDays(m, 7) : m; }, 'A két hét felcserélve');
+  },
+  pasteplan() {
+    dialog('Terv beillesztése', `<p class="sub">Az edzések közé tegyél üres sort. Az első sor az edzés neve, alatta a gyakorlatok. A két hetet külön sorban jelöld: A hét, B hét.</p>
+      ${field('Edzésterv', `<textarea name="plan" rows="12" placeholder="A hét&#10;&#10;Hétfő – Mell, tricepsz&#10;Fekvenyomás 4×8&#10;Tolódzkodás 3×12&#10;&#10;B hét&#10;&#10;Kedd – Láb&#10;Guggolás 5×5"></textarea>`)}`, (v) => {
+      const found = L.parseWorkouts(v.plan);
+      if (!found.length) return 'Illeszd be a terved szövegét.';
+      change(() => state.workouts.push(...found.map((w) => ({ id: uid(), ...w }))), `${found.length} edzés hozzáadva`);
+    }, { submit: 'Hozzáadás' });
+  },
   togoal: (d) => openForm('goals', null, 'year', find('ideas', d.id)),
   letgo: (d) => change(() => drop('goals', d.id), 'Elengedted'),
   moveon(d) { const g = find('goals', d.id); change(() => { g.period = L.goalPeriod(g.horizon, new Date()); }, 'Átvittük'); },

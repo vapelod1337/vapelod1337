@@ -16,6 +16,7 @@ export const addDays = (s, n) => {
   d.setDate(d.getDate() + n);
   return ymd(d);
 };
+export const monday = (s) => addDays(s, -((toDate(s).getDay() + 6) % 7));
 export const daysBetween = (a, b) => Math.round((toDate(b) - toDate(a)) / 864e5);
 
 // A `day` az eredeti nap: 31-e februárban 28-a lesz, de márciusban újra 31-e.
@@ -97,7 +98,6 @@ const NUDGE_FROM = 9 * 60, NUDGE_TO = 21 * 60 + 30, NUDGE_WEEKS = 26, IDEA_AGE =
 export function extendNudges(nudges, now, rand = Math.random) {
   const list = nudges.filter((n) => n.at > now - 40 * 864e5).sort((a, b) => a.at - b.at);
   const today = ymd(now), end = addDays(today, NUDGE_WEEKS * 7);
-  const monday = (s) => addDays(s, -((toDate(s).getDay() + 6) % 7));
   let last = list.length ? ymd(new Date(list.at(-1).at)) : '';
   let week = last ? addDays(monday(last), 7) : monday(today);
   if (week < monday(today)) week = monday(today);
@@ -155,6 +155,31 @@ export function buildPlan(state, from, until) {
   return plan.sort((a, b) => a.at - b.at).slice(0, 500);
 }
 
+/* ---- Edzésterv: A és B hét felváltva ---- */
+export const weekType = (weekA, day) => (Math.round(daysBetween(monday(weekA), monday(day)) / 7) % 2 === 0 ? 'A' : 'B');
+export const byWeekday = (a, b) => (a.day || 8) - (b.day || 8);
+
+// Beillesztett terv: üres sor választja el az edzéseket, az első sor a név, a többi a gyakorlat.
+// Az „A hét” / „B hét” sor onnantól átvált a másik hétre, a név eleji napot felismerjük.
+export function parseWorkouts(text, week = 'A') {
+  const names = ['hétfő', 'kedd', 'szerda', 'csütörtök', 'péntek', 'szombat', 'vasárnap'];
+  const out = [];
+  let cur = null;
+  for (const raw of text.split(/\r?\n/)) {
+    const line = raw.trim();
+    const head = /^([ab])[\s.-]*hét\s*:?$/i.exec(line);
+    if (head) { week = head[1].toUpperCase(); cur = null; } else if (!line) cur = null;
+    else if (cur) cur.lines.push(line);
+    else {
+      const day = names.findIndex((n) => line.toLowerCase().startsWith(n)) + 1;
+      const rest = day ? line.slice(names[day - 1].length).replace(/^[\s:.,–-]+/, '') : line;
+      cur = { week, day, title: (rest || line).slice(0, 200), lines: [] };
+      out.push(cur);
+    }
+  }
+  return out.map(({ lines, ...w }) => ({ ...w, note: lines.join('\n').slice(0, 4000) }));
+}
+
 /* ---- Naptárfájl (iCalendar) ---- */
 const icsText = (s) => s.replace(/\\/g, '\\\\').replace(/\r?\n/g, '\\n').replace(/([;,])/g, '\\$1');
 const icsLocal = (d) => `${ymd(d).replaceAll('-', '')}T${p2(d.getHours())}${p2(d.getMinutes())}00`;
@@ -207,10 +232,13 @@ export function makeIcs(items, now) {
   return lines.map(fold).join('\r\n') + '\r\n';
 }
 
+const WEEK_A = '2026-12-21'; // egy A hét hétfője
+
 /* ---- Állapot és biztonsági mentés ---- */
 export const emptyState = () => ({
   version: 1, goals: [], ideas: [], todos: [], bills: [], savings: [], payments: [],
   rules: 2, nudge: true, nudges: [],
+  workouts: [], trainLog: [], weekA: WEEK_A,
 });
 
 // Mentésből vagy tárolóból jövő adat ellenőrzése: csak ismert, helyes típusú mezők maradnak.
@@ -253,6 +281,12 @@ export function cleanState(raw) {
       id: id(s.id), title: str(s.title, 200), target: num(s.target), saved: num(s.saved), ...timed(s), repeat: '',
     })),
     payments: list(raw.payments, (p) => ({ id: id(p.id), title: str(p.title, 200), amount: num(p.amount), date: date(p.date) })).filter((p) => p.date),
+    workouts: list(raw.workouts, (w) => ({
+      id: id(w.id), title: str(w.title, 200), note: str(w.note, 4000), week: one(w.week, ['A', 'B']),
+      day: Number.isInteger(w.day) && w.day >= 1 && w.day <= 7 ? w.day : 0,
+    })),
+    trainLog: list(raw.trainLog, (l) => ({ week: date(l.week), done: Array.isArray(l.done) ? l.done.filter((x) => typeof x === 'string') : [] })).filter((l) => l.week),
+    weekA: date(raw.weekA) || WEEK_A,
     rules: 2, nudge: raw.nudge !== false,
     nudges: list(raw.nudges, (n) => ({ at: Number.isSafeInteger(n.at) ? n.at : 0, idea: n.idea === true })).filter((n) => n.at > 0),
   };
